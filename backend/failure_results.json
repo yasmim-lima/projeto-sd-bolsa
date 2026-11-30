@@ -1,0 +1,270 @@
+{
+  "params": {
+    "clients": [
+      5,
+      20,
+      50
+    ],
+    "reps": 3,
+    "downtime": 3.0,
+    "idle_timeout": 10.0,
+    "out": "C:\\Users\\filip\\OneDrive\\Documentos\\Projetos\\projeto-sd-bolsa\\backend\\failure_results.json"
+  },
+  "summary": [
+    {
+      "clients": 5,
+      "detection_ms": {
+        "mean": 16.0,
+        "ci95": 0.0,
+        "n": 3
+      },
+      "reconnect_after_restart_s": {
+        "mean": 0.16,
+        "ci95": 0.374,
+        "n": 3
+      },
+      "reconnect_after_restart_p95_s": {
+        "mean": 0.578,
+        "ci95": 1.756,
+        "n": 3
+      },
+      "total_outage_s": {
+        "mean": 4.806,
+        "ci95": 0.358,
+        "n": 3
+      },
+      "state_preserved": "15/15",
+      "replay_ok": true
+    },
+    {
+      "clients": 20,
+      "detection_ms": {
+        "mean": 10.667,
+        "ci95": 22.949,
+        "n": 3
+      },
+      "reconnect_after_restart_s": {
+        "mean": 0.169,
+        "ci95": 0.324,
+        "n": 3
+      },
+      "reconnect_after_restart_p95_s": {
+        "mean": 0.646,
+        "ci95": 2.209,
+        "n": 3
+      },
+      "total_outage_s": {
+        "mean": 4.815,
+        "ci95": 0.382,
+        "n": 3
+      },
+      "state_preserved": "60/60",
+      "replay_ok": true
+    },
+    {
+      "clients": 50,
+      "detection_ms": {
+        "mean": 15.333,
+        "ci95": 1.434,
+        "n": 3
+      },
+      "reconnect_after_restart_s": {
+        "mean": 0.134,
+        "ci95": 0.141,
+        "n": 3
+      },
+      "reconnect_after_restart_p95_s": {
+        "mean": 0.573,
+        "ci95": 1.491,
+        "n": 3
+      },
+      "total_outage_s": {
+        "mean": 4.759,
+        "ci95": 0.105,
+        "n": 3
+      },
+      "state_preserved": "150/150",
+      "replay_ok": true
+    }
+  ],
+  "runs": [
+    {
+      "clients": 5,
+      "downtime_s": 3.0,
+      "detection_ms_mean": 16.0,
+      "detection_ms_max": 16.0,
+      "reconnect_after_restart_s_mean": 0.115,
+      "reconnect_after_restart_s_p95": 0.234,
+      "reconnect_after_restart_s_max": 0.234,
+      "total_outage_s_mean": 4.756,
+      "attempts_mean": 2,
+      "reconnected": 5,
+      "state_preserved": 5,
+      "replay_status": 200,
+      "replay_same_order": true,
+      "replay_no_duplicate": true,
+      "rep": 1
+    },
+    {
+      "clients": 5,
+      "downtime_s": 3.0,
+      "detection_ms_mean": 16.0,
+      "detection_ms_max": 16.0,
+      "reconnect_after_restart_s_mean": 0.037,
+      "reconnect_after_restart_s_p95": 0.109,
+      "reconnect_after_restart_s_max": 0.109,
+      "total_outage_s_mean": 4.694,
+      "attempts_mean": 2,
+      "reconnected": 5,
+      "state_preserved": 5,
+      "replay_status": 200,
+      "replay_same_order": true,
+      "replay_no_duplicate": true,
+      "rep": 2
+    },
+    {
+      "clients": 5,
+      "downtime_s": 3.0,
+      "detection_ms_mean": 16.0,
+      "detection_ms_max": 16.0,
+      "reconnect_after_restart_s_mean": 0.328,
+      "reconnect_after_restart_s_p95": 1.391,
+      "reconnect_after_restart_s_max": 1.391,
+      "total_outage_s_mean": 4.969,
+      "attempts_mean": 2,
+      "reconnected": 5,
+      "state_preserved": 5,
+      "replay_status": 200,
+      "replay_same_order": true,
+      "replay_no_duplicate": true,
+      "rep": 3
+    },
+    {
+      "clients": 20,
+      "downtime_s": 3.0,
+      "detection_ms_mean": 16.0,
+      "detection_ms_max": 16.0,
+      "reconnect_after_restart_s_mean": 0.319,
+      "reconnect_after_restart_s_p95": 1.672,
+      "reconnect_after_restart_s_max": 1.844,
+      "total_outage_s_mean": 4.991,
+      "attempts_mean": 2,
+      "reconnected": 20,
+      "state_preserved": 20,
+      "replay_status": 200,
+      "replay_same_order": true,
+      "replay_no_duplicate": true,
+      "rep": 1
+    },
+    {
+      "clients": 20,
+      "downtime_s": 3.0,
+      "detection_ms_mean": 16.0,
+      "detection_ms_max": 16.0,
+      "reconnect_after_restart_s_mean": 0.102,
+      "reconnect_after_restart_s_p95": 0.156,
+      "reconnect_after_restart_s_max": 1.094,
+      "total_outage_s_mean": 4.743,
+      "attempts_mean": 2,
+      "reconnected": 20,
+      "state_preserved": 20,
+      "replay_status": 200,
+      "replay_same_order": true,
+      "replay_no_duplicate": true,
+      "rep": 2
+    },
+    {
+      "clients": 20,
+      "downtime_s": 3.0,
+      "detection_ms_mean": 0.0,
+      "detection_ms_max": 0.0,
+      "reconnect_after_restart_s_mean": 0.085,
+      "reconnect_after_restart_s_p95": 0.109,
+      "reconnect_after_restart_s_max": 1.031,
+      "total_outage_s_mean": 4.71,
+      "attempts_mean": 2,
+      "reconnected": 20,
+      "state_preserved": 20,
+      "replay_status": 200,
+      "replay_same_order": true,
+      "replay_no_duplicate": true,
+      "rep": 3
+    },
+    {
+      "clients": 50,
+      "downtime_s": 3.0,
+      "detection_ms_mean": 15.0,
+      "detection_ms_max": 15.0,
+      "reconnect_after_restart_s_mean": 0.11,
+      "reconnect_after_restart_s_p95": 0.234,
+      "reconnect_after_restart_s_max": 1.562,
+      "total_outage_s_mean": 4.735,
+      "attempts_mean": 2,
+      "reconnected": 50,
+      "state_preserved": 50,
+      "replay_status": 200,
+      "replay_same_order": true,
+      "replay_no_duplicate": true,
+      "rep": 1
+    },
+    {
+      "clients": 50,
+      "downtime_s": 3.0,
+      "detection_ms_mean": 16.0,
+      "detection_ms_max": 16.0,
+      "reconnect_after_restart_s_mean": 0.093,
+      "reconnect_after_restart_s_p95": 0.219,
+      "reconnect_after_restart_s_max": 1.234,
+      "total_outage_s_mean": 4.734,
+      "attempts_mean": 2,
+      "reconnected": 50,
+      "state_preserved": 50,
+      "replay_status": 200,
+      "replay_same_order": true,
+      "replay_no_duplicate": true,
+      "rep": 2
+    },
+    {
+      "clients": 50,
+      "downtime_s": 3.0,
+      "detection_ms_mean": 15.0,
+      "detection_ms_max": 15.0,
+      "reconnect_after_restart_s_mean": 0.199,
+      "reconnect_after_restart_s_p95": 1.266,
+      "reconnect_after_restart_s_max": 1.86,
+      "total_outage_s_mean": 4.808,
+      "attempts_mean": 2,
+      "reconnected": 50,
+      "state_preserved": 50,
+      "replay_status": 200,
+      "replay_same_order": true,
+      "replay_no_duplicate": true,
+      "rep": 3
+    }
+  ],
+  "silent_client": [
+    {
+      "idle_timeout_s": 10.0,
+      "detected_after_s": 13.19,
+      "close_code": 1001,
+      "heartbeat_timeouts": 1
+    },
+    {
+      "idle_timeout_s": 10.0,
+      "detected_after_s": 12.91,
+      "close_code": 1001,
+      "heartbeat_timeouts": 1
+    },
+    {
+      "idle_timeout_s": 10.0,
+      "detected_after_s": 12.88,
+      "close_code": 1001,
+      "heartbeat_timeouts": 1
+    }
+  ],
+  "silent_detection_s": {
+    "mean": 12.993,
+    "ci95": 0.425,
+    "n": 3
+  }
+}
