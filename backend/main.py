@@ -8,14 +8,17 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import JWTError, jwt
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.database import Base, engine
+from app.database import Base, SessionLocal, engine
 from app.market_store import SQLiteMarketStore
 from app.matching import OrderBookMarket, OrderKeyConflict
+from app.models.models import User
 from app.observability import OrderMetrics, log_event
 from app.realtime import ConnectionManager, make_event
 from app.routers import auth
+from app.routers.auth import ALGORITHM, SECRET_KEY
 from app.trading import DemoMarket, TradingError
 
 # Cria as tabelas do banco no SQLite se não existirem
@@ -34,6 +37,41 @@ class OrderCommand(BaseModel):
     price: Decimal = Field(gt=0, max_digits=12, decimal_places=2, allow_inf_nan=False)
 
 
+def resolve_username_from_token(token: str, market) -> str | None:
+    if not token:
+        return None
+
+    # 1. Verifica se é uma sessão temporária/bot já ativa em memória
+    with market.lock:
+        username = market.sessions.get(token)
+    if username is not None:
+        return username
+
+    # 2. Tenta validar como Token JWT real do módulo de autenticação (SQLite)
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        jwt_username: str | None = payload.get("sub")
+        if not jwt_username:
+            return None
+    except JWTError:
+        return None
+
+    db = SessionLocal()
+    try:
+        db_user = db.query(User).filter(User.username == jwt_username).first()
+        if db_user is None:
+            return None
+    finally:
+        db.close()
+
+    # Garante que o usuário autenticado tenha carteira/sessão vinculada no motor de mercado
+    with market.lock:
+        if token not in market.sessions:
+            market.login(jwt_username)
+            market.sessions[token] = jwt_username
+    return jwt_username
+
+
 def create_app(*, matching=False, market_db=None, ws_idle_timeout=30.0):
     if market_db and not matching:
         raise ValueError("O SQLite experimental exige BOLSA_MATCHING=1.")
@@ -50,12 +88,10 @@ def create_app(*, matching=False, market_db=None, ws_idle_timeout=30.0):
             while True:
                 await asyncio.sleep(3)
                 market.tick()
-                # Avisa todos os clientes da nova cotação de cada ativo.
                 for quote in market.quotes():
                     await realtime.broadcast(make_event("PRICE_UPDATED", quote))
 
         task = None if matching else asyncio.create_task(update_prices())
-        # Detecta clientes que pararam de enviar heartbeat (rede caiu sem fechar o TCP).
         heartbeat = asyncio.create_task(realtime.heartbeat_monitor())
         try:
             yield
@@ -67,7 +103,7 @@ def create_app(*, matching=False, market_db=None, ws_idle_timeout=30.0):
                         await background
 
     app = FastAPI(title="Simulador Bolsa SD - UFS", lifespan=lifespan)
-    
+
     # Adiciona as rotas de Autenticação JWT do banco SQLite
     app.include_router(auth.router)
 
@@ -101,14 +137,12 @@ def create_app(*, matching=False, market_db=None, ws_idle_timeout=30.0):
         credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     ):
         token = credentials.credentials if credentials else ""
-
-        with market.lock:
-            username = market.sessions.get(token)
+        username = resolve_username_from_token(token, market)
 
         if username is None:
             raise HTTPException(
                 status_code=401,
-                detail="Sessão de demonstração inválida.",
+                detail="Sessão inválida ou token expirado.",
             )
 
         return username
@@ -148,7 +182,6 @@ def create_app(*, matching=False, market_db=None, ws_idle_timeout=30.0):
             raise HTTPException(status_code=409, detail=str(error)) from error
         except TradingError as error:
             log_event("ORDER_REJECTED", ticker=command.ticker, reason=str(error))
-            # Só o dono da ordem é avisado da rejeição.
             realtime.publish(make_event("ORDER_REJECTED", {
                 "order_id": None,
                 "user_id": market.user_id(username),
@@ -163,7 +196,6 @@ def create_app(*, matching=False, market_db=None, ws_idle_timeout=30.0):
 
         log_event("ORDER_ACCEPTED", order_id=result["order"]["order_id"],
                   ticker=command.ticker, status=result["order"]["status"])
-        # Só o dono da ordem é avisado da aceitação (todas as abas dele).
         realtime.publish(make_event("ORDER_ACCEPTED", result["order"]), username=username)
         if matching:
             realtime.publish(make_event("BOOK_UPDATED", {"ticker": command.ticker}))
@@ -182,21 +214,15 @@ def create_app(*, matching=False, market_db=None, ws_idle_timeout=30.0):
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket, token: str = ""):
-        # Mesma validação das rotas REST: o token precisa ser de uma sessão ativa.
-        with market.lock:
-            username = market.sessions.get(token)
+        username = resolve_username_from_token(token, market)
 
         if username is None:
-            # Aceita e fecha com 1008 para o cliente saber que o token é inválido
-            # (ex.: servidor reiniciado) e não ficar tentando reconectar.
             await websocket.accept()
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Sessão inválida")
             return
 
         await realtime.connect(username, websocket)
         try:
-            # O cliente só escuta; mensagens recebidas servem de heartbeat
-            # ("ping" -> "pong"). Qualquer mensagem renova o sinal de vida.
             while True:
                 message = await websocket.receive_text()
                 realtime.touch(websocket)

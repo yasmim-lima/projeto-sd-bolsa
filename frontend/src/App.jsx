@@ -14,8 +14,6 @@ const HEARTBEAT_TIMEOUT_MS = 25000; // sem nenhuma mensagem por 25 s: conexão m
 const RETRY_BASE_MS = 1000;
 const RETRY_MAX_MS = 30000;
 
-// Espera exponencial com jitter: 1 s, 2 s, 4 s... até 30 s, sorteando entre 50% e 100%
-// do valor para que vários clientes não reconectem todos no mesmo instante.
 function retryDelay(attempt) {
   const ceiling = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt);
   return Math.round(ceiling * (0.5 + Math.random() * 0.5));
@@ -48,9 +46,30 @@ async function api(path, token, body, { key, signal } = {}) {
   return data;
 }
 
+async function loginWithJwt(username, password) {
+  const form = new URLSearchParams();
+  form.append('username', username);
+  form.append('password', password);
+
+  const response = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form.toString(),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    const detail = typeof data.detail === 'string' ? data.detail : 'Usuário ou senha incorretos.';
+    throw new Error(detail);
+  }
+  return data;
+}
+
 function App() {
   const [token, setToken] = useState('');
   const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [authInfo, setAuthInfo] = useState('');
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const [pendingOrder, setPendingOrder] = useState(null);
@@ -76,10 +95,6 @@ function App() {
   const book = state?.books?.[tickerSelecionado];
   const retryableOrder = pendingOrder?.token === token ? pendingOrder : null;
 
-  // Tempo real: o servidor avisa por WebSocket quando algo muda.
-  // Tolerância a falhas: heartbeat detecta conexão morta, a reconexão usa espera
-  // exponencial com jitter e, ao voltar, o estado completo é buscado via REST,
-  // porque eventos perdidos na queda não são reenviados.
   useEffect(() => {
     if (!token) return;
     let socket;
@@ -106,7 +121,7 @@ function App() {
         const data = await api('/presence', token);
         if (!closedByUser) setOnline(data.online);
       } catch {
-        // Presença é informativa: a falha não interrompe o Home Broker.
+        // Presença é informativa
       }
     };
 
@@ -122,11 +137,9 @@ function App() {
       });
     };
 
-    // Qualquer mensagem do servidor prova que a conexão está viva.
     const armWatchdog = () => {
       clearTimeout(watchdog);
       watchdog = setTimeout(() => {
-        // Nada chegou (nem o "pong"): a rede caiu sem fechar o TCP. Força a reconexão.
         socket?.close(4000, 'Heartbeat expirado');
       }, HEARTBEAT_TIMEOUT_MS);
     };
@@ -162,7 +175,6 @@ function App() {
         if (message.data === 'pong') return;
         const event = JSON.parse(message.data);
         if (event.type === 'PRICE_UPDATED') applyPrice(event.data);
-        // Ordens podem vir de outra aba do mesmo usuário: atualiza saldo e carteira.
         if (['ORDER_ACCEPTED', 'ORDER_REJECTED', 'BOOK_UPDATED'].includes(event.type)) resync();
         if (['CLIENT_CONNECTED', 'CLIENT_DISCONNECTED'].includes(event.type)) {
           setOnline(event.data.online);
@@ -176,11 +188,10 @@ function App() {
         if (closedByUser || current !== socket) return;
         if (event.code === 1008) {
           closedByUser = true;
-          // Sessão não existe mais no servidor (ex.: reiniciado sem persistência): volta ao login.
           setToken('');
           setState(null);
           setConnection('connecting');
-          setError('Sua sessão expirou porque o servidor foi reiniciado. Entre novamente.');
+          setError('Sua sessão expirou. Faça login novamente.');
           return;
         }
         lostAt = lostAt ?? Date.now();
@@ -201,17 +212,26 @@ function App() {
     };
   }, [token]);
 
-  const handleLogin = async (e) => {
+  const handleAuthSubmit = async (e) => {
     e.preventDefault();
     if (busy) return;
     setBusy(true);
     setError('');
+    setAuthInfo('');
+
+    const cleanUser = username.trim();
     try {
-      const session = await api('/demo/sessions', '', { username: username.trim() });
+      if (authMode === 'register') {
+        await api('/auth/register', '', { username: cleanUser, password });
+        setAuthInfo('Conta criada com sucesso! Entrando no mercado...');
+      }
+
+      const session = await loginWithJwt(cleanUser, password);
       const initial = await api('/state', session.access_token);
       setState(initial);
       setPendingOrder(null);
       setSyncError('');
+      setPassword('');
       setToken(session.access_token);
       const asset = initial.assets.find(a => a.ticker === tickerSelecionado);
       if (asset) setPreco(Number(asset.price).toFixed(2));
@@ -277,39 +297,102 @@ function App() {
     }
   };
 
-  // Tela de Login
+  // Tela de Login / Cadastro com JWT + SQLite
   if (!isLoggedIn) {
     return (
       <div className="login-page">
-        <form onSubmit={handleLogin} className="login-card">
+        <form onSubmit={handleAuthSubmit} className="login-card">
           <div className="login-brand">
             <h1 className="login-title">📈 SD Investimentos</h1>
             <p className="login-subtitle">Simulador de bolsa multiplayer</p>
           </div>
 
-          <label htmlFor="login-username" className="login-label">Nome de investidor</label>
+          <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => { setAuthMode('login'); setError(''); setAuthInfo(''); }}
+              style={{
+                flex: 1,
+                padding: '8px',
+                borderRadius: '6px',
+                border: '1px solid #cbd5e1',
+                backgroundColor: authMode === 'login' ? '#0f172a' : '#f8fafc',
+                color: authMode === 'login' ? '#ffffff' : '#334155',
+                fontWeight: 'bold',
+                cursor: 'pointer',
+              }}
+            >
+              Entrar
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => { setAuthMode('register'); setError(''); setAuthInfo(''); }}
+              style={{
+                flex: 1,
+                padding: '8px',
+                borderRadius: '6px',
+                border: '1px solid #cbd5e1',
+                backgroundColor: authMode === 'register' ? '#0f172a' : '#f8fafc',
+                color: authMode === 'register' ? '#ffffff' : '#334155',
+                fontWeight: 'bold',
+                cursor: 'pointer',
+              }}
+            >
+              Criar Conta
+            </button>
+          </div>
+
+          <label htmlFor="login-username" className="login-label">Usuário</label>
           <input
             id="login-username"
             className="login-input"
             type="text"
             required
+            minLength={3}
             maxLength={60}
             autoFocus
             autoComplete="username"
             disabled={busy}
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="Ex.: Filipe"
+            placeholder="Ex.: yasmim"
+          />
+
+          <label htmlFor="login-password" className="login-label" style={{ marginTop: '12px', display: 'block' }}>
+            Senha
+          </label>
+          <input
+            id="login-password"
+            className="login-input"
+            type="password"
+            required
+            minLength={4}
+            autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+            disabled={busy}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Digite sua senha"
           />
 
           {error && <p role="alert" className="login-error">{error}</p>}
+          {authInfo && <p style={{ color: '#047857', fontSize: '14px', marginTop: '8px' }}>{authInfo}</p>}
 
-          <button type="submit" disabled={busy || !username.trim()} className="login-button">
-            {busy ? 'Conectando...' : 'Entrar no mercado'}
+          <button
+            type="submit"
+            disabled={busy || !username.trim() || !password}
+            className="login-button"
+          >
+            {busy
+              ? 'Autenticando...'
+              : authMode === 'login'
+                ? 'Entrar no mercado'
+                : 'Cadastrar e entrar'}
           </button>
 
           <p className="login-hint">
-            Modo demonstração: entre só com um nome. Saldo inicial de R$ 1.000,00.
+            Autenticação segura via JWT e banco SQLite. Saldo inicial de R$ 1.000,00.
           </p>
         </form>
       </div>
@@ -405,11 +488,9 @@ function App() {
               </thead>
               <tbody>
                 {ativos.map(a => {
-                  // Cálculo Real da Variação em relação ao Preço de Abertura
                   const variacaoPercentual = ((a.preco - a.precoAbertura) / a.precoAbertura) * 100;
                   const isUp = variacaoPercentual >= 0;
                   
-                  // Normalização para o gráfico CSS
                   const max = Math.max(...a.historico);
                   const min = Math.min(...a.historico);
                   const range = max - min || 1;
@@ -426,7 +507,6 @@ function App() {
                       </td>
                       {book && <td style={{ padding: '16px 8px' }}>{a.volume?.toLocaleString('pt-BR') ?? '—'}</td>}
                       
-                      {/* Mini Gráfico de Barras */}
                       <td style={{ padding: '16px 8px' }}>
                         <div style={{ display: 'flex', alignItems: 'flex-end', height: '25px', gap: '2px' }}>
                           {a.historico.map((preco, index) => {
