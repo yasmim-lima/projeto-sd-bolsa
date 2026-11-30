@@ -8,6 +8,19 @@ const orderStatuses = {
   CANCELLED: 'Cancelada',
 };
 
+// Tolerância a falhas da conexão em tempo real (docs/TOLERANCIA_FALHAS.md).
+const HEARTBEAT_MS = 10000;      // envia "ping" a cada 10 s
+const HEARTBEAT_TIMEOUT_MS = 25000; // sem nenhuma mensagem por 25 s: conexão morta
+const RETRY_BASE_MS = 1000;
+const RETRY_MAX_MS = 30000;
+
+// Espera exponencial com jitter: 1 s, 2 s, 4 s... até 30 s, sorteando entre 50% e 100%
+// do valor para que vários clientes não reconectem todos no mesmo instante.
+function retryDelay(attempt) {
+  const ceiling = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt);
+  return Math.round(ceiling * (0.5 + Math.random() * 0.5));
+}
+
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
 function newerState(current, incoming) {
@@ -44,6 +57,8 @@ function App() {
   const [error, setError] = useState('');
   const [syncError, setSyncError] = useState('');
   const [connection, setConnection] = useState('connecting');
+  const [online, setOnline] = useState([]);
+  const [notice, setNotice] = useState('');
   const isLoggedIn = Boolean(token && state);
   const saldo = Number(state?.available_balance ?? state?.balance ?? 0);
   const carteira = state?.positions ?? {};
@@ -62,12 +77,17 @@ function App() {
   const retryableOrder = pendingOrder?.token === token ? pendingOrder : null;
 
   // Tempo real: o servidor avisa por WebSocket quando algo muda.
-  // Se a conexão cair, tenta reconectar a cada 2 s e, ao voltar, busca o
-  // estado completo via REST, porque eventos perdidos na queda não são reenviados.
+  // Tolerância a falhas: heartbeat detecta conexão morta, a reconexão usa espera
+  // exponencial com jitter e, ao voltar, o estado completo é buscado via REST,
+  // porque eventos perdidos na queda não são reenviados.
   useEffect(() => {
     if (!token) return;
     let socket;
     let retryTimer;
+    let pingTimer;
+    let watchdog;
+    let attempt = 0;
+    let lostAt = null;
     let closedByUser = false;
 
     const resync = async () => {
@@ -78,6 +98,15 @@ function App() {
         setSyncError('');
       } catch (err) {
         if (!closedByUser) setSyncError(err.message);
+      }
+    };
+
+    const refreshPresence = async () => {
+      try {
+        const data = await api('/presence', token);
+        if (!closedByUser) setOnline(data.online);
+      } catch {
+        // Presença é informativa: a falha não interrompe o Home Broker.
       }
     };
 
@@ -93,41 +122,80 @@ function App() {
       });
     };
 
+    // Qualquer mensagem do servidor prova que a conexão está viva.
+    const armWatchdog = () => {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => {
+        // Nada chegou (nem o "pong"): a rede caiu sem fechar o TCP. Força a reconexão.
+        socket?.close(4000, 'Heartbeat expirado');
+      }, HEARTBEAT_TIMEOUT_MS);
+    };
+
+    const stopTimers = () => {
+      clearInterval(pingTimer);
+      clearTimeout(watchdog);
+    };
+
     const connect = () => {
       const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
       socket = new WebSocket(`${protocol}://${window.location.host}/api/ws?token=${encodeURIComponent(token)}`);
+      const current = socket;
 
       socket.onopen = () => {
+        attempt = 0;
         setConnection('online');
+        if (lostAt) {
+          const seconds = ((Date.now() - lostAt) / 1000).toFixed(1);
+          setNotice(`Conexão restabelecida após ${seconds} s. Estado sincronizado com o servidor.`);
+          lostAt = null;
+        }
+        armWatchdog();
+        pingTimer = setInterval(() => {
+          if (current.readyState === WebSocket.OPEN) current.send('ping');
+        }, HEARTBEAT_MS);
         resync();
+        refreshPresence();
       };
 
       socket.onmessage = (message) => {
+        armWatchdog();
+        if (message.data === 'pong') return;
         const event = JSON.parse(message.data);
         if (event.type === 'PRICE_UPDATED') applyPrice(event.data);
         // Ordens podem vir de outra aba do mesmo usuário: atualiza saldo e carteira.
         if (['ORDER_ACCEPTED', 'ORDER_REJECTED', 'BOOK_UPDATED'].includes(event.type)) resync();
+        if (['CLIENT_CONNECTED', 'CLIENT_DISCONNECTED'].includes(event.type)) {
+          setOnline(event.data.online);
+          const verb = event.type === 'CLIENT_CONNECTED' ? 'entrou no' : 'saiu do';
+          setNotice(`${event.data.username} ${verb} mercado.`);
+        }
       };
 
       socket.onclose = (event) => {
-        if (closedByUser) return;
+        stopTimers();
+        if (closedByUser || current !== socket) return;
         if (event.code === 1008) {
           closedByUser = true;
-          // Sessão não existe mais no servidor (ex.: reiniciado): volta ao login.
+          // Sessão não existe mais no servidor (ex.: reiniciado sem persistência): volta ao login.
           setToken('');
           setState(null);
           setConnection('connecting');
           setError('Sua sessão expirou porque o servidor foi reiniciado. Entre novamente.');
           return;
         }
+        lostAt = lostAt ?? Date.now();
+        const delay = retryDelay(attempt);
+        attempt += 1;
         setConnection('reconnecting');
-        retryTimer = setTimeout(connect, 2000);
+        setNotice(`Conexão perdida. Nova tentativa em ${(delay / 1000).toFixed(1)} s (tentativa ${attempt}).`);
+        retryTimer = setTimeout(connect, delay);
       };
     };
 
     connect();
     return () => {
       closedByUser = true;
+      stopTimers();
       clearTimeout(retryTimer);
       socket?.close();
     };
@@ -268,6 +336,7 @@ function App() {
         </p>
         {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
         {syncError && <p role="alert" style={{ color: '#b91c1c' }}>Falha na atualização: {syncError}</p>}
+        {notice && <p role="status" aria-live="polite" style={{ color: connection === 'online' ? '#475569' : '#92400e', fontSize: '14px' }}>{notice}</p>}
         {retryableOrder && (
           <div role="alert">
             <p>O resultado do envio é incerto. Você pode reenviar a mesma ordem sem duplicá-la nesta sessão.</p>
@@ -314,7 +383,14 @@ function App() {
           <div style={{ backgroundColor: '#ffffff', padding: '25px', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', overflowX: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <h3 style={{ margin: 0, color: '#0f172a' }}>Mercado ao Vivo</h3>
+              <div style={{ display: 'flex', alignItems: 'center' }}>
               <span style={{ fontSize: '12px', backgroundColor: connection === 'online' ? '#dcfce7' : '#fef3c7', color: connection === 'online' ? '#166534' : '#92400e', padding: '4px 8px', borderRadius: '12px', fontWeight: 'bold' }}>{connection === 'online' ? '● Tempo real' : connection === 'reconnecting' ? '● Reconectando...' : '● Conectando...'}</span>
+              {connection === 'online' && online.length > 0 && (
+                <span title={online.join(', ')} style={{ fontSize: '12px', color: '#475569', marginLeft: '8px' }}>
+                  {online.length} {online.length === 1 ? 'investidor online' : 'investidores online'}
+                </span>
+              )}
+              </div>
             </div>
             
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
