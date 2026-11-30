@@ -204,6 +204,7 @@ e o [fluxo de uma ordem](docs/REGRAS_MERCADO.md#fluxo-de-uma-ordem).
 
 - [Regras do mercado](docs/REGRAS_MERCADO.md)
 - [Contrato de eventos WebSocket](docs/API.md)
+- [Tolerância a falhas, reconexão e roteiro da demonstração de falha](docs/TOLERANCIA_FALHAS.md)
 - [Ordens do protótipo: execução, contrato REST e roteiro de apresentação](docs/PROTOTIPO_ORDENS.md)
 - [Revisão dos campos do contrato WebSocket](docs/REVISAO_API.md)
 
@@ -232,7 +233,7 @@ Autenticação JWT e persistência ainda precisam de integração.
 - [ ] Matching Engine real (cruzamento de ordens)
 - [ ] Agentes automatizados (Bots/NPCs)
 - [ ] Persistência robusta de estado
-- [ ] Tolerância a falhas e reconexão de clientes
+- [x] Tolerância a falhas e reconexão de clientes (heartbeat, reconexão com backoff, presença, testes de falha) — [detalhes](docs/TOLERANCIA_FALHAS.md)
 - [ ] Testes de carga e concorrência
 
 <div align="center"> <i></i> </div>

@@ -19,6 +19,8 @@ Todos os eventos seguem o formato:
 | `ORDER_ACCEPTED` | ordem validada, registrada e executada na simulação | `order_id`, `user_id`, `ticker`, `side`, `quantity`, `price`, `status`, `created_at` |
 | `ORDER_REJECTED` | ativo desconhecido, saldo ou posição insuficientes | `order_id` nulo, `user_id`, `reason` |
 | `PRICE_UPDATED` | preço de um ativo mudou | `ticker`, `price`, `change_percent` |
+| `CLIENT_CONNECTED` | um investidor entrou no mercado (primeira aba aberta) | `username`, `online` (lista ordenada) |
+| `CLIENT_DISCONNECTED` | um investidor saiu (última aba fechada, sem heartbeat ou travado) | `username`, `online` |
 
 - `side`: `"BUY"` ou `"SELL"`.
 - `ORDER_ACCEPTED` e `ORDER_REJECTED` são enviados apenas ao dono da ordem.
@@ -26,6 +28,7 @@ Todos os eventos seguem o formato:
 - `price` e `change_percent` são strings decimais; `quantity` é inteiro.
 - No protótipo, `status` é `"FILLED"` e `created_at` é a data da ordem em ISO 8601 UTC.
 - Erros REST `401` e `422` não geram `ORDER_REJECTED`.
+- `CLIENT_CONNECTED` e `CLIENT_DISCONNECTED` vão para os outros investidores, não para quem entrou ou saiu. Abrir ou fechar uma aba extra não gera evento. `GET /presence` (autenticado) devolve `{"online": [...]}`.
 
 ### Modo experimental com livro de ofertas
 
@@ -70,14 +73,17 @@ confirmação pendente fica na página aberta e se perde ao recarregar.
 
 ### Desconexão e reconexão
 
-- O servidor remove da lista de clientes ativos qualquer conexão encerrada.
-- Ao perder a conexão, o cliente tenta reconectar após 2 segundos.
+Detalhes e testes em [TOLERANCIA_FALHAS.md](TOLERANCIA_FALHAS.md).
+
+- **Heartbeat:** o cliente envia o texto `ping` a cada 10 s e o servidor responde `pong`, fora do envelope de eventos. Qualquer mensagem do cliente renova seu sinal de vida.
+- O servidor encerra com código `1001` a conexão que passa de `BOLSA_WS_IDLE_TIMEOUT` segundos (padrão 30) sem enviar nada, e com `1011` a que não consegue receber um evento em 2 s.
+- O cliente considera a conexão morta se não receber nenhuma mensagem em 25 s e reconecta.
+- **Reconexão:** espera exponencial com jitter (1 s, 2 s, 4 s... até 30 s, sorteando entre 50% e 100% do valor). A contagem volta a zero após uma conexão bem-sucedida.
 - Ao conectar ou reconectar, o cliente busca o estado atual via GET `/state` (saldo, carteira, ordens e cotações), pois eventos enviados durante a queda não são reenviados.
 - Ao receber eventos de ordens, o cliente também consulta `/state`; eventos de preço atualizam diretamente as cotações na tela.
 - Sessão inválida fecha o WebSocket com código `1008`. O cliente retorna ao login sem continuar tentando reconectar com esse token.
-- Reiniciar o backend apaga as sessões e os dados em memória; é necessário entrar novamente.
+- Sem `BOLSA_MARKET_DB`, reiniciar o backend apaga as sessões e os dados em memória e é necessário entrar novamente. Com ele, o usuário é reconhecido com o mesmo token após o reinício.
 - O servidor é a fonte da verdade; a tela do cliente tem consistência eventual e se corrige ao reconectar.
 
 As ordens são enviadas por POST `/orders`, não pelo WebSocket.
-O servidor também responde ao texto `ping` com `pong`, fora do envelope de eventos.
 O contrato REST e as instruções de execução estão em [PROTOTIPO_ORDENS.md](PROTOTIPO_ORDENS.md).
