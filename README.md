@@ -50,6 +50,44 @@ O projeto foi construído utilizando uma arquitetura cliente-servidor com as seg
 | **Frontend** | React + Vite | Interface SPA do Home Broker, rápida e moderna. |
 | **Comunicação** | REST e WebSocket | REST para comandos e WebSocket para tempo real. |
 
+### Arquitetura
+
+```mermaid
+flowchart LR
+    subgraph Clientes
+        HB1["Home Broker<br/>(React, navegador)"]
+        HB2["Home Broker<br/>(outro investidor)"]
+        NPC["NPC de liquidez<br/>(bot.py)"]
+    end
+    subgraph Compose["Docker Compose"]
+        NG["Nginx<br/>serve o Home Broker<br/>e encaminha /api"]
+        subgraph BE["Backend (FastAPI + Uvicorn, processo único)"]
+            REST["API REST<br/>/demo/sessions, /orders,<br/>/state, /presence, /metrics"]
+            WS["WebSocket /ws<br/>eventos, heartbeat, presença"]
+            ME["Motor de ordens<br/>livro, matching, reservas<br/>(trava única)"]
+            AUTH["/auth (JWT)"]
+        end
+        DB[("SQLite<br/>estado do mercado<br/>(BOLSA_MARKET_DB)")]
+        UDB[("SQLite<br/>usuários (sql_app.db)")]
+    end
+    HB1 & HB2 -->|"HTTP + WebSocket"| NG
+    NG -->|"REST"| REST
+    NG -->|"WebSocket"| WS
+    NPC -->|"REST (mesma API dos investidores)"| REST
+    REST --> ME
+    ME -->|"transação atômica por alteração"| DB
+    AUTH --> UDB
+    ME -.->|"publica ORDER_*, BOOK_UPDATED"| WS
+    WS -.->|"avisa; cliente relê /state"| NG
+```
+
+Comandos (ordens, cancelamentos) vão por REST; o WebSocket só avisa que algo
+mudou e o cliente relê o estado em `GET /state`. O servidor é a fonte da
+verdade: saldo, carteira e livro têm consistência forte (trava única e
+gravação atômica); a tela dos clientes tem consistência eventual e se corrige
+ao reconectar. Detalhes: [regras do mercado](docs/REGRAS_MERCADO.md),
+[contrato WebSocket](docs/API.md) e [tolerância a falhas](docs/TOLERANCIA_FALHAS.md).
+
 ---
 
 ## 📁 Estrutura do Repositório
@@ -187,6 +225,10 @@ Use um único processo e mantenha o arquivo fora do repositório.
   rejeição e reenvio. As execuções registram os IDs das duas ordens e da negociação.
 - `http://127.0.0.1:8080/api/metrics` retorna contagens por status HTTP,
   latência média e máxima e requisições por segundo desde o início do processo.
+  A seção `realtime` mostra clientes conectados, investidores online e
+  desconexões por motivo (fechamento normal, heartbeat expirado ou envio falho).
+- `docker compose logs backend | findstr CLIENT_` (Windows) ou `grep CLIENT_`
+  (Linux) mostra entradas, saídas e quedas de conexão detectadas pelo heartbeat.
 - Com o ambiente Python do backend ativo, execute
   `python backend/load_test.py --url http://127.0.0.1:8080/api` na raiz. O teste
   imprime JSON por cenário, com latência média, p95, máxima, vazão de ordens,
@@ -200,6 +242,19 @@ Os históricos de teste permanecem na instância até ela ser encerrada.
 Consulte a [comparação de carga com e sem SQLite](docs/REGRAS_MERCADO.md#carga-com-e-sem-sqlite)
 e o [fluxo de uma ordem](docs/REGRAS_MERCADO.md#fluxo-de-uma-ordem).
 
+### Testes de falha
+
+Na pasta `backend`, com as dependências instaladas:
+
+```bash
+python -m pytest tests          # testes automatizados (ordens, matching e tempo real)
+python failure_test.py          # derruba o backend com 5, 20 e 50 clientes e mede a recuperação
+```
+
+O teste de falha grava `failure_results.json`. Resultados, comportamento das
+ordens durante falhas e o roteiro da demonstração estão em
+[TOLERANCIA_FALHAS.md](docs/TOLERANCIA_FALHAS.md).
+
 📄 Documentação do protótipo e evolução planejada:
 
 - [Regras do mercado](docs/REGRAS_MERCADO.md)
@@ -208,12 +263,15 @@ e o [fluxo de uma ordem](docs/REGRAS_MERCADO.md#fluxo-de-uma-ordem).
 - [Ordens do protótipo: execução, contrato REST e roteiro de apresentação](docs/PROTOTIPO_ORDENS.md)
 - [Revisão dos campos do contrato WebSocket](docs/REVISAO_API.md)
 
-O protótipo de ordens usa contas de demonstração por nome, sem senha, e estado
-em memória no backend. Execute um único processo do servidor. As compras e
-vendas têm execução imediata simulada. As cotações são geradas a cada três
-segundos e enviadas por WebSocket. Eventos de ordens e reconexões fazem a tela
-consultar o estado via REST. Reiniciar o backend apaga os dados.
-Autenticação JWT e persistência ainda precisam de integração.
+**Modos de execução.** Sem variáveis de ambiente, o backend roda o protótipo
+da Parte 1: execução imediata simulada, cotações geradas a cada três segundos e
+estado em memória (reiniciar apaga os dados). Com `BOLSA_MATCHING=1` (padrão
+no Docker Compose), roda o mercado da Parte 2, com livro de ofertas e
+matching. Somando `BOLSA_MARKET_DB` (ou `compose.persist.yaml`), o estado
+do mercado, as sessões e as chaves de reenvio ficam em SQLite e são recuperados
+após um reinício. Em todos os modos, use um único processo do servidor. As
+contas de demonstração são identificadas por nome; as rotas `/auth` (JWT)
+existem, mas ainda não estão ligadas ao Home Broker.
 
 ---
 
@@ -228,12 +286,12 @@ Autenticação JWT e persistência ainda precisam de integração.
 - [x] Cálculo de patrimônio e mini-gráficos de variação
 - [x] Especificação inicial da API e WebSocket
 
-### ⏳ Parte 2: Implementação Avançada (Entrega em 30/11/2026)
+### ✅ Parte 2: Implementação Avançada (Entrega em 30/11/2026)
 
-- [ ] Matching Engine real (cruzamento de ordens)
-- [ ] Agentes automatizados (Bots/NPCs)
-- [ ] Persistência robusta de estado
+- [x] Matching Engine real (cruzamento de ordens, prioridade preço-tempo, execução parcial) — [regras](docs/REGRAS_MERCADO.md)
+- [x] Agentes automatizados (NPC de liquidez, `backend/bot.py`)
+- [x] Persistência de estado com recuperação após reinício (SQLite)
 - [x] Tolerância a falhas e reconexão de clientes (heartbeat, reconexão com backoff, presença, testes de falha) — [detalhes](docs/TOLERANCIA_FALHAS.md)
-- [ ] Testes de carga e concorrência
+- [x] Testes de carga e concorrência (`backend/load_test.py`, `backend/tests`) — [resultados](docs/REGRAS_MERCADO.md#carga-com-e-sem-sqlite)
 
 <div align="center"> <i></i> </div>
