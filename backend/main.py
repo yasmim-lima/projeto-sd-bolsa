@@ -34,12 +34,12 @@ class OrderCommand(BaseModel):
     price: Decimal = Field(gt=0, max_digits=12, decimal_places=2, allow_inf_nan=False)
 
 
-def create_app(*, matching=False, market_db=None):
+def create_app(*, matching=False, market_db=None, ws_idle_timeout=30.0):
     if market_db and not matching:
         raise ValueError("O SQLite experimental exige BOLSA_MATCHING=1.")
     store = SQLiteMarketStore(market_db) if market_db else None
     market = OrderBookMarket(store) if matching else DemoMarket()
-    realtime = ConnectionManager()
+    realtime = ConnectionManager(idle_timeout=ws_idle_timeout)
     metrics = OrderMetrics()
 
     @asynccontextmanager
@@ -55,13 +55,16 @@ def create_app(*, matching=False, market_db=None):
                     await realtime.broadcast(make_event("PRICE_UPDATED", quote))
 
         task = None if matching else asyncio.create_task(update_prices())
+        # Detecta clientes que pararam de enviar heartbeat (rede caiu sem fechar o TCP).
+        heartbeat = asyncio.create_task(realtime.heartbeat_monitor())
         try:
             yield
         finally:
-            if task is not None:
-                task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await task
+            for background in (task, heartbeat):
+                if background is not None:
+                    background.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await background
 
     app = FastAPI(title="Simulador Bolsa SD - UFS", lifespan=lifespan)
     
@@ -90,7 +93,7 @@ def create_app(*, matching=False, market_db=None):
 
     @app.get("/metrics")
     def market_metrics():
-        return metrics.snapshot()
+        return {**metrics.snapshot(), "realtime": realtime.snapshot()}
 
     bearer = HTTPBearer(auto_error=False)
 
@@ -121,6 +124,11 @@ def create_app(*, matching=False, market_db=None):
     @app.get("/state")
     def state(username: str = Depends(current_user)):
         return jsonable_encoder(market.snapshot(username), custom_encoder={Decimal: str})
+
+    @app.get("/presence")
+    def presence(username: str = Depends(current_user)):
+        """Investidores com pelo menos uma conexão de tempo real aberta."""
+        return {"online": realtime.online_users()}
 
     @app.post("/orders", status_code=201)
     def order(
@@ -187,13 +195,14 @@ def create_app(*, matching=False, market_db=None):
 
         await realtime.connect(username, websocket)
         try:
-            # O cliente só escuta; mensagens recebidas servem apenas para manter
-            # a conexão viva (ex.: "ping" -> "pong").
+            # O cliente só escuta; mensagens recebidas servem de heartbeat
+            # ("ping" -> "pong"). Qualquer mensagem renova o sinal de vida.
             while True:
                 message = await websocket.receive_text()
+                realtime.touch(websocket)
                 if message == "ping":
                     await websocket.send_text("pong")
-        except WebSocketDisconnect:
+        except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
             realtime.disconnect(username, websocket)
@@ -204,4 +213,5 @@ def create_app(*, matching=False, market_db=None):
 app = create_app(
     matching=getenv("BOLSA_MATCHING") == "1",
     market_db=getenv("BOLSA_MARKET_DB"),
+    ws_idle_timeout=float(getenv("BOLSA_WS_IDLE_TIMEOUT", "30")),
 )
