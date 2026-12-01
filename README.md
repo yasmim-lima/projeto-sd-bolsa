@@ -62,27 +62,31 @@ flowchart LR
     subgraph Compose["Docker Compose"]
         NG["Nginx<br/>serve o Home Broker<br/>e encaminha /api"]
         subgraph BE["Backend (FastAPI + Uvicorn, processo único)"]
+            AUTH["/auth/register, /auth/login<br/>(JWT, senha com bcrypt)"]
             REST["API REST<br/>/orders, /state,<br/>/presence, /metrics"]
             WS["WebSocket /ws<br/>eventos, heartbeat, presença"]
             ME["Motor de ordens<br/>livro, matching, reservas<br/>(trava única)"]
-            AUTH["/auth/register, /auth/login<br/>(JWT, senha com bcrypt)"]
         end
-        DB[("SQLite<br/>estado do mercado<br/>(BOLSA_MARKET_DB)")]
-        UDB[("SQLite<br/>usuários (sql_app.db)")]
+        subgraph VOL["Volume market_data (compose.persist.yaml)"]
+            UDB[("SQLite usuários<br/>BOLSA_USERS_DB")]
+            DB[("SQLite mercado<br/>BOLSA_MARKET_DB")]
+        end
     end
     HB1 & HB2 -->|"HTTP + WebSocket"| NG
-    NG -->|"REST"| REST
     NG -->|"cadastro e login"| AUTH
+    NG -->|"REST"| REST
     NG -->|"WebSocket"| WS
     NPC -->|"REST (/demo/sessions + mesma API)"| REST
+    AUTH --> UDB
+    REST & WS -.->|"valida o JWT"| UDB
     REST --> ME
     ME -->|"transação atômica por alteração"| DB
-    AUTH --> UDB
     ME -.->|"publica ORDER_*, BOOK_UPDATED"| WS
     WS -.->|"avisa; cliente relê /state"| NG
 ```
 
-Comandos (ordens, cancelamentos) vão por REST; o WebSocket só avisa que algo
+Em desenvolvimento (`npm run dev`), o proxy do Vite faz o papel do Nginx e os
+bancos ficam na pasta `backend`. Comandos (ordens, cancelamentos) vão por REST; o WebSocket só avisa que algo
 mudou e o cliente relê o estado em `GET /state`. O servidor é a fonte da
 verdade: saldo, carteira e livro têm consistência forte (trava única e
 gravação atômica); a tela dos clientes tem consistência eventual e se corrige
@@ -207,7 +211,9 @@ docker compose -f compose.yaml -f compose.persist.yaml up -d --no-deps --force-r
 ```
 
 Confira se a negociação e as 2 ações restantes no livro foram recuperadas.
-O volume nomeado `market_data` guarda o SQLite experimental. O comando
+O volume nomeado `market_data` guarda os dois bancos SQLite: o do mercado
+(`BOLSA_MARKET_DB`) e o de usuários (`BOLSA_USERS_DB`), para que as contas
+continuem existindo quando o contêiner é recriado. O comando
 `docker compose -f compose.yaml -f compose.persist.yaml down` preserva o
 volume. Use `down --volumes` com os mesmos arquivos apenas para apagar
 os dados desse ambiente.
