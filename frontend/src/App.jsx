@@ -303,44 +303,26 @@ function App() {
       <div className="login-page">
         <form onSubmit={handleAuthSubmit} className="login-card">
           <div className="login-brand">
-            <h1 className="login-title">📈 SD Investimentos</h1>
+            <h1 className="login-title"><span className="hb-mark" aria-hidden="true" /> SD Investimentos</h1>
             <p className="login-subtitle">Simulador de bolsa multiplayer</p>
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+          <div className="login-tabs" role="group" aria-label="Modo de acesso">
             <button
               type="button"
               disabled={busy}
+              className={authMode === 'login' ? 'active' : ''}
               onClick={() => { setAuthMode('login'); setError(''); setAuthInfo(''); }}
-              style={{
-                flex: 1,
-                padding: '8px',
-                borderRadius: '6px',
-                border: '1px solid #cbd5e1',
-                backgroundColor: authMode === 'login' ? '#0f172a' : '#f8fafc',
-                color: authMode === 'login' ? '#ffffff' : '#334155',
-                fontWeight: 'bold',
-                cursor: 'pointer',
-              }}
             >
               Entrar
             </button>
             <button
               type="button"
               disabled={busy}
+              className={authMode === 'register' ? 'active' : ''}
               onClick={() => { setAuthMode('register'); setError(''); setAuthInfo(''); }}
-              style={{
-                flex: 1,
-                padding: '8px',
-                borderRadius: '6px',
-                border: '1px solid #cbd5e1',
-                backgroundColor: authMode === 'register' ? '#0f172a' : '#f8fafc',
-                color: authMode === 'register' ? '#ffffff' : '#334155',
-                fontWeight: 'bold',
-                cursor: 'pointer',
-              }}
             >
-              Criar Conta
+              Criar conta
             </button>
           </div>
 
@@ -360,7 +342,7 @@ function App() {
             placeholder="Ex.: yasmim"
           />
 
-          <label htmlFor="login-password" className="login-label" style={{ marginTop: '12px', display: 'block' }}>
+          <label htmlFor="login-password" className="login-label login-label-gap">
             Senha
           </label>
           <input
@@ -377,7 +359,7 @@ function App() {
           />
 
           {error && <p role="alert" className="login-error">{error}</p>}
-          {authInfo && <p style={{ color: '#047857', fontSize: '14px', marginTop: '8px' }}>{authInfo}</p>}
+          {authInfo && <p className="login-info">{authInfo}</p>}
 
           <button
             type="submit"
@@ -400,264 +382,359 @@ function App() {
   }
 
   // Tela do Home Broker
-  return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f1f5f9', fontFamily: 'Arial, sans-serif' }}>
-      
-      {/* Navbar */}
-      <nav style={{ backgroundColor: '#0f172a', padding: '15px 30px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'white' }}>
-        <h2 style={{ margin: 0, fontSize: '20px', letterSpacing: '1px' }}>📈 SD Investimentos</h2>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-          <span style={{ fontSize: '14px', color: '#94a3b8' }}>Investidor: <strong>{username}</strong></span>
-          <button disabled={busy} onClick={() => { setToken(''); setState(null); setError(''); setConnection('connecting'); }} style={{ padding: '8px 16px', backgroundColor: 'transparent', color: '#ef4444', border: '1px solid #ef4444', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>Sair</button>
-        </div>
-      </nav>
+  const portfolio = state.portfolio ?? {};
+  const disponivel = state.available_positions ?? carteira;
+  const resultadoCarteira = Object.values(portfolio)
+    .reduce((total, item) => total + Number(item?.unrealized_profit ?? 0), 0);
+  const ordensAbertas = ordens.filter(o => (o.remaining_quantity ?? 0) > 0).length;
+  const ladoDaOrdem = Object.fromEntries(ordens.map(o => [o.order_id, o.side]));
+  const negociacoes = state.trades ?? null;
+  const ativoSelecionado = ativos.find(a => a.ticker === tickerSelecionado);
 
-      <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '30px 20px' }}>
+  const selecionarAtivo = (ticker) => {
+    setTickerSelecionado(ticker);
+    const ativo = ativos.find(a => a.ticker === ticker);
+    if (ativo) setPreco(ativo.preco.toFixed(2));
+  };
+
+  const sinal = (valor) => (valor > 0 ? 'up' : valor < 0 ? 'down' : '');
+  const statusConexao = connection === 'online' ? 'Tempo real' : connection === 'reconnecting' ? 'Reconectando' : 'Conectando';
+
+  // Livro: níveis de compra e venda lado a lado, com barra proporcional à quantidade.
+  const compras = book?.buy_orders ?? [];
+  const vendas = book?.sell_orders ?? [];
+  const maiorNivel = Math.max(1, ...compras.map(l => l.quantity), ...vendas.map(l => l.quantity));
+  const linhasLivro = Math.max(compras.length, vendas.length);
+  const spread = compras.length && vendas.length ? Number(vendas[0].price) - Number(compras[0].price) : null;
+
+  return (
+    <div className="hb">
+      <header className="hb-topbar">
+        <div className="hb-brand">
+          <span className="hb-mark" aria-hidden="true" />
+          SD Investimentos
+        </div>
+        <div className="hb-topbar-right">
+          <span className={`hb-status hb-status-${connection}`}>{statusConexao}</span>
+          {connection === 'online' && online.length > 0 && (
+            <span className="hb-muted" title={online.join(', ')}>
+              {online.length} {online.length === 1 ? 'investidor online' : 'investidores online'}
+            </span>
+          )}
+          <span className="hb-user">{username}</span>
+          <button
+            type="button"
+            className="hb-btn-ghost"
+            disabled={busy}
+            onClick={() => { setToken(''); setState(null); setError(''); setConnection('connecting'); }}
+          >
+            Sair
+          </button>
+        </div>
+      </header>
+
+      <main className="hb-main">
         <p className="demo-note">
           <span>{book ? 'Negociação entre investidores' : 'Execução imediata simulada'}</span>
           <span>{book ? 'Cotação pelo último negócio' : 'Cotações compartilhadas, a cada 3 segundos'}</span>
         </p>
-        {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
-        {syncError && <p role="alert" style={{ color: '#b91c1c' }}>Falha na atualização: {syncError}</p>}
-        {notice && <p role="status" aria-live="polite" style={{ color: connection === 'online' ? '#475569' : '#92400e', fontSize: '14px' }}>{notice}</p>}
+
+        {error && <p role="alert" className="hb-banner hb-banner-error">{error}</p>}
+        {syncError && <p role="alert" className="hb-banner hb-banner-error">Falha na atualização: {syncError}</p>}
+        {notice && (
+          <p role="status" aria-live="polite" className={`hb-banner ${connection === 'online' ? 'hb-banner-info' : 'hb-banner-warn'}`}>
+            {notice}
+          </p>
+        )}
         {retryableOrder && (
-          <div role="alert">
-            <p>O resultado do envio é incerto. Você pode reenviar a mesma ordem sem duplicá-la nesta sessão.</p>
-            <button type="button" disabled={busy} onClick={() => submitOrder(retryableOrder)}>
+          <div role="alert" className="hb-banner hb-banner-warn hb-banner-action">
+            <span>O resultado do envio é incerto. Você pode reenviar a mesma ordem sem duplicá-la nesta sessão.</span>
+            <button type="button" className="hb-btn-small" disabled={busy} onClick={() => submitOrder(retryableOrder)}>
               Reenviar a mesma ordem
             </button>
           </div>
         )}
-        
-        {/* Painel Superior */}
-        <div style={{ display: 'flex', gap: '20px', marginBottom: '30px', flexWrap: 'wrap' }}>
-          
-          <div style={{ backgroundColor: '#ffffff', padding: '25px', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', flex: 1, minWidth: '250px', borderLeft: '5px solid #10b981' }}>
-            <p style={{ margin: '0 0 5px 0', color: '#64748b', fontSize: '14px', fontWeight: 'bold', textTransform: 'uppercase' }}>Saldo Disponível</p>
-            <h1 style={{ margin: 0, color: '#0f172a', fontSize: '28px' }}>R$ {saldo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</h1>
+
+        <section className="hb-stats">
+          <div className="hb-stat">
+            <span className="hb-label">Saldo disponível</span>
+            <strong className="hb-num">{money.format(saldo)}</strong>
           </div>
-          
-          <div style={{ backgroundColor: '#ffffff', padding: '25px', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', flex: 1, minWidth: '250px', borderLeft: '5px solid #3b82f6' }}>
-            <p style={{ margin: '0 0 5px 0', color: '#64748b', fontSize: '14px', fontWeight: 'bold', textTransform: 'uppercase' }}>Patrimônio Total</p>
-            <h1 style={{ margin: 0, color: '#0f172a', fontSize: '28px' }}>R$ {patrimonioTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</h1>
+          <div className="hb-stat">
+            <span className="hb-label">Patrimônio total</span>
+            <strong className="hb-num">{money.format(patrimonioTotal)}</strong>
+          </div>
+          <div className="hb-stat">
+            <span className="hb-label">Resultado da carteira</span>
+            <strong className={`hb-num ${sinal(resultadoCarteira)}`}>
+              {resultadoCarteira > 0 ? '+' : ''}{money.format(resultadoCarteira)}
+            </strong>
+          </div>
+          <div className="hb-stat">
+            <span className="hb-label">Ordens abertas</span>
+            <strong className="hb-num">{ordensAbertas}</strong>
+          </div>
+        </section>
+
+        <div className="hb-grid">
+          <div className="hb-col">
+            <section className="hb-card">
+              <div className="hb-card-head">
+                <h3>Mercado</h3>
+                <span className="hb-muted">Clique em um ativo para negociar</span>
+              </div>
+              <div className="hb-scroll">
+              <table className="hb-table">
+                <thead>
+                  <tr>
+                    <th>Ativo</th>
+                    <th className="num">Preço</th>
+                    <th className="num">Variação</th>
+                    {book && <th className="num">Volume</th>}
+                    <th>Tendência</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ativos.map(a => {
+                    const variacao = ((a.preco - a.precoAbertura) / a.precoAbertura) * 100;
+                    const max = Math.max(...a.historico);
+                    const min = Math.min(...a.historico);
+                    const faixa = max - min || 1;
+                    const pontos = a.historico
+                      .map((p, i) => `${(i / Math.max(1, a.historico.length - 1)) * 80},${22 - ((p - min) / faixa) * 20}`)
+                      .join(' ');
+                    return (
+                      <tr
+                        key={a.ticker}
+                        className={`hb-row-click ${a.ticker === tickerSelecionado ? 'selected' : ''}`}
+                        onClick={() => selecionarAtivo(a.ticker)}
+                      >
+                        <td>
+                          <strong>{a.ticker}</strong>
+                          <span className="hb-sub">{a.nome}</span>
+                        </td>
+                        <td className="num hb-strong">{money.format(a.preco)}</td>
+                        <td className={`num ${sinal(variacao)}`}>
+                          {variacao > 0 ? '+' : ''}{variacao.toFixed(2)}%
+                        </td>
+                        {book && <td className="num">{a.volume?.toLocaleString('pt-BR') ?? '—'}</td>}
+                        <td>
+                          <svg className={`hb-spark ${sinal(variacao)}`} width="80" height="24" viewBox="0 0 80 24" aria-hidden="true">
+                            <polyline points={pontos} fill="none" strokeWidth="1.5" />
+                          </svg>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              </div>
+            </section>
+
+            {book && (
+              <section className="hb-card">
+                <div className="hb-card-head">
+                  <h3>Livro de ofertas · {tickerSelecionado}</h3>
+                  <span className="hb-muted">
+                    {spread != null ? `Spread ${money.format(spread)}` : 'Sem spread'}
+                  </span>
+                </div>
+                {linhasLivro === 0 ? (
+                  <p className="hb-empty">Nenhuma oferta aberta para {tickerSelecionado}.</p>
+                ) : (
+                  <table className="hb-table hb-book">
+                    <thead>
+                      <tr>
+                        <th className="num">Qtd.</th>
+                        <th className="num">Compra</th>
+                        <th>Venda</th>
+                        <th>Qtd.</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Array.from({ length: linhasLivro }, (_, i) => {
+                        const c = compras[i];
+                        const v = vendas[i];
+                        return (
+                          <tr key={i}>
+                            <td className="num hb-depth buy" style={{ '--w': c ? `${(c.quantity / maiorNivel) * 100}%` : '0%' }}>
+                              {c?.quantity ?? ''}
+                            </td>
+                            <td className="num up hb-price" onClick={() => c && setPreco(Number(c.price).toFixed(2))}>
+                              {c ? Number(c.price).toFixed(2) : ''}
+                            </td>
+                            <td className="down hb-price" onClick={() => v && setPreco(Number(v.price).toFixed(2))}>
+                              {v ? Number(v.price).toFixed(2) : ''}
+                            </td>
+                            <td className="hb-depth sell" style={{ '--w': v ? `${(v.quantity / maiorNivel) * 100}%` : '0%' }}>
+                              {v?.quantity ?? ''}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+                <p className="hb-foot">
+                  Você pode vender até {disponivel[tickerSelecionado] ?? 0} {tickerSelecionado}. Clique em um preço para usá-lo na ordem.
+                </p>
+              </section>
+            )}
           </div>
 
-          <div style={{ backgroundColor: '#ffffff', padding: '25px', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', flex: 1, minWidth: '250px', borderLeft: '5px solid #8b5cf6' }}>
-            <p style={{ margin: '0 0 5px 0', color: '#64748b', fontSize: '14px', fontWeight: 'bold', textTransform: 'uppercase' }}>Minha Carteira</p>
-            <div style={{ margin: 0, color: '#0f172a', fontSize: '16px', display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '10px' }}>
-              {Object.entries(carteira).map(([ticker, qtd]) => (
-                <span key={ticker} style={{ backgroundColor: '#f3e8ff', color: '#6b21a8', padding: '4px 8px', borderRadius: '4px', fontWeight: 'bold' }}>
-                  {ticker}: {qtd}
-                  {state.portfolio?.[ticker]?.average_price != null && (
-                    <small style={{ display: 'block' }}>
-                      Médio {money.format(state.portfolio[ticker].average_price)}
-                      {' · '}P/L não realizado {money.format(state.portfolio[ticker].unrealized_profit)}
-                    </small>
-                  )}
-                </span>
-              ))}
-            </div>
+          <div className="hb-col">
+            <section className="hb-card">
+              <div className="hb-card-head">
+                <h3>Enviar ordem</h3>
+                {ativoSelecionado && <span className="hb-muted">Último: {money.format(ativoSelecionado.preco)}</span>}
+              </div>
+              <form onSubmit={handleEnviarOrdem} className="hb-form">
+                <div className="hb-side" role="group" aria-label="Operação">
+                  <button type="button" disabled={busy} className={lado === 'BUY' ? 'active buy' : ''} onClick={() => setLado('BUY')}>Compra</button>
+                  <button type="button" disabled={busy} className={lado === 'SELL' ? 'active sell' : ''} onClick={() => setLado('SELL')}>Venda</button>
+                </div>
+                <label className="hb-field">
+                  <span>Ativo</span>
+                  <select disabled={busy} value={tickerSelecionado} onChange={e => selecionarAtivo(e.target.value)}>
+                    {ativos.map(a => <option key={a.ticker} value={a.ticker}>{a.ticker} · {a.nome}</option>)}
+                  </select>
+                </label>
+                <div className="hb-row2">
+                  <label className="hb-field">
+                    <span>Quantidade</span>
+                    <input type="number" required min="1" max="1000000" step="1" disabled={busy} placeholder="0" value={quantidade} onChange={e => setQuantidade(e.target.value)} />
+                  </label>
+                  <label className="hb-field">
+                    <span>Preço limite (R$)</span>
+                    <input type="number" required min="0.01" max="9999999999.99" step="0.01" disabled={busy} value={preco} onChange={e => setPreco(e.target.value)} />
+                  </label>
+                </div>
+                <p className="hb-total">
+                  Total estimado <strong className="hb-num">{money.format((Number(quantidade) || 0) * (Number(preco) || 0))}</strong>
+                </p>
+                <button type="submit" className={`hb-submit ${lado === 'BUY' ? 'buy' : 'sell'}`} disabled={busy || Boolean(retryableOrder)}>
+                  {lado === 'BUY' ? 'Enviar ordem de compra' : 'Enviar ordem de venda'}
+                </button>
+              </form>
+            </section>
+
+            <section className="hb-card">
+              <div className="hb-card-head"><h3>Carteira</h3></div>
+              <table className="hb-table">
+                <thead>
+                  <tr>
+                    <th>Ativo</th>
+                    <th className="num">Qtd.</th>
+                    <th className="num">Preço médio</th>
+                    <th className="num">Resultado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(carteira).map(([ticker, qtd]) => {
+                    const item = portfolio[ticker];
+                    const resultado = Number(item?.unrealized_profit ?? 0);
+                    return (
+                      <tr key={ticker}>
+                        <td><strong>{ticker}</strong></td>
+                        <td className="num">{qtd}</td>
+                        <td className="num">{item?.average_price != null ? money.format(item.average_price) : '—'}</td>
+                        <td className={`num ${sinal(resultado)}`}>
+                          {item?.average_price != null ? `${resultado > 0 ? '+' : ''}${money.format(resultado)}` : '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </section>
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 430px), 1fr))', gap: '20px' }}>
-          
-          {/* Coluna Esquerda: Tabela de Ativos com Gráfico */}
-          <div style={{ backgroundColor: '#ffffff', padding: '25px', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', overflowX: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-              <h3 style={{ margin: 0, color: '#0f172a' }}>Mercado ao Vivo</h3>
-              <div style={{ display: 'flex', alignItems: 'center' }}>
-              <span style={{ fontSize: '12px', backgroundColor: connection === 'online' ? '#dcfce7' : '#fef3c7', color: connection === 'online' ? '#166534' : '#92400e', padding: '4px 8px', borderRadius: '12px', fontWeight: 'bold' }}>{connection === 'online' ? '● Tempo real' : connection === 'reconnecting' ? '● Reconectando...' : '● Conectando...'}</span>
-              {connection === 'online' && online.length > 0 && (
-                <span title={online.join(', ')} style={{ fontSize: '12px', color: '#475569', marginLeft: '8px' }}>
-                  {online.length} {online.length === 1 ? 'investidor online' : 'investidores online'}
-                </span>
-              )}
-              </div>
-            </div>
-            
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid #f1f5f9', color: '#64748b', fontSize: '14px', textAlign: 'left' }}>
-                  <th style={{ padding: '12px 8px' }}>Ativo</th>
-                  <th style={{ padding: '12px 8px' }}>Preço Atual</th>
-                  <th style={{ padding: '12px 8px' }}>Variação</th>
-                  {book && <th style={{ padding: '12px 8px' }}>Volume</th>}
-                  <th style={{ padding: '12px 8px' }}>Tendência</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ativos.map(a => {
-                  const variacaoPercentual = ((a.preco - a.precoAbertura) / a.precoAbertura) * 100;
-                  const isUp = variacaoPercentual >= 0;
-                  
-                  const max = Math.max(...a.historico);
-                  const min = Math.min(...a.historico);
-                  const range = max - min || 1;
-
-                  return (
-                    <tr key={a.ticker} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                      <td style={{ padding: '16px 8px' }}>
-                        <strong style={{ display: 'block', color: '#0f172a', fontSize: '16px' }}>{a.ticker}</strong>
-                        <span style={{ fontSize: '12px', color: '#64748b' }}>{a.nome}</span>
-                      </td>
-                      <td style={{ padding: '16px 8px', fontWeight: 'bold', color: '#0f172a' }}>R$ {a.preco.toFixed(2)}</td>
-                      <td style={{ padding: '16px 8px', fontWeight: 'bold', color: isUp ? '#10b981' : '#ef4444' }}>
-                        {isUp ? '▲' : '▼'} {Math.abs(variacaoPercentual).toFixed(2)}%
-                      </td>
-                      {book && <td style={{ padding: '16px 8px' }}>{a.volume?.toLocaleString('pt-BR') ?? '—'}</td>}
-                      
-                      <td style={{ padding: '16px 8px' }}>
-                        <div style={{ display: 'flex', alignItems: 'flex-end', height: '25px', gap: '2px' }}>
-                          {a.historico.map((preco, index) => {
-                            const alturaPorcentagem = ((preco - min) / range) * 100;
-                            const cor = index > 0 && preco >= a.historico[index - 1] ? '#10b981' : '#ef4444';
-                            
-                            return (
-                              <div 
-                                key={index} 
-                                style={{ 
-                                  width: '6px', 
-                                  height: `${Math.max(15, alturaPorcentagem)}%`, 
-                                  backgroundColor: cor,
-                                  borderRadius: '2px 2px 0 0',
-                                  transition: 'height 0.3s ease'
-                                }} 
-                              />
-                            );
-                          })}
-                        </div>
+        <section className="hb-card">
+          <div className="hb-card-head"><h3>Histórico de ordens</h3></div>
+          {ordens.length === 0 ? (
+            <p className="hb-empty">Nenhuma ordem enviada até o momento.</p>
+          ) : (
+            <div className="hb-scroll">
+              <table className="hb-table">
+                <thead>
+                  <tr>
+                    <th>Data/hora</th>
+                    <th>Ativo</th>
+                    <th>Operação</th>
+                    <th className="num">Solicitada</th>
+                    <th className="num">Executada</th>
+                    <th className="num">Restante</th>
+                    <th className="num">Preço</th>
+                    <th>Status</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {ordens.map(o => (
+                    <tr key={o.order_id}>
+                      <td className="hb-muted" title={o.order_id}>{new Date(o.created_at).toLocaleString('pt-BR')}</td>
+                      <td><strong>{o.ticker}</strong></td>
+                      <td><span className={`hb-tag ${o.side === 'BUY' ? 'buy' : 'sell'}`}>{o.side === 'BUY' ? 'Compra' : 'Venda'}</span></td>
+                      <td className="num">{o.quantity}</td>
+                      <td className="num">{o.quantity - (o.remaining_quantity ?? 0) - (o.cancelled_quantity ?? 0)}</td>
+                      <td className="num">{o.remaining_quantity ?? 0}</td>
+                      <td className="num">{money.format(o.price)}</td>
+                      <td><span className={`hb-state hb-state-${o.status.toLowerCase()}`}>{orderStatuses[o.status] ?? o.status}</span></td>
+                      <td className="num">
+                        {o.remaining_quantity > 0 && (
+                          <button type="button" className="hb-btn-small" disabled={busy} onClick={() => cancelOrder(o.order_id)}>Cancelar</button>
+                        )}
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Coluna Direita: Formulário de Ordem */}
-          <div style={{ backgroundColor: '#ffffff', padding: '25px', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
-            <h3 style={{ margin: '0 0 20px 0', color: '#0f172a' }}>Enviar Ordem</h3>
-            <form onSubmit={handleEnviarOrdem} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-              
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', fontSize: '13px', color: '#64748b', marginBottom: '5px', fontWeight: 'bold' }}>Ativo</label>
-                  <select disabled={busy} value={tickerSelecionado} onChange={e => { setTickerSelecionado(e.target.value); setPreco(ativos.find(a => a.ticker === e.target.value).preco.toFixed(2)); }} style={{ width: '100%', padding: '12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '15px' }}>
-                    {ativos.map(a => <option key={a.ticker} value={a.ticker}>{a.ticker} - {a.nome}</option>)}
-                  </select>
-                </div>
-                <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', fontSize: '13px', color: '#64748b', marginBottom: '5px', fontWeight: 'bold' }}>Operação</label>
-                  <select disabled={busy} value={lado} onChange={e => setLado(e.target.value)} style={{ width: '100%', padding: '12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '15px', fontWeight: 'bold', color: lado === 'BUY' ? '#10b981' : '#ef4444' }}>
-                    <option value="BUY">COMPRA</option>
-                    <option value="SELL">VENDA</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', fontSize: '13px', color: '#64748b', marginBottom: '5px', fontWeight: 'bold' }}>Quantidade</label>
-                  <input type="number" required min="1" max="1000000" step="1" disabled={busy} placeholder="Ex: 100" value={quantidade} onChange={e => setQuantidade(e.target.value)} style={{ width: '100%', padding: '12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '15px' }} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', fontSize: '13px', color: '#64748b', marginBottom: '5px', fontWeight: 'bold' }}>Preço (R$)</label>
-                  <input type="number" required min="0.01" max="9999999999.99" disabled={busy} step="0.01" placeholder="Ex: 38.50" value={preco} onChange={e => setPreco(e.target.value)} style={{ width: '100%', padding: '12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '15px' }} />
-                </div>
-              </div>
-
-              <button type="submit" disabled={busy || Boolean(retryableOrder)} style={{ padding: '14px', backgroundColor: lado === 'BUY' ? '#10b981' : '#ef4444', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '16px', marginTop: '10px', transition: '0.2s' }}>
-                {lado === 'BUY' ? 'Enviar Ordem de Compra' : 'Enviar Ordem de Venda'}
-              </button>
-            </form>
-          </div>
-        </div>
-
-        {book && (
-          <section>
-            <h3>Livro de ofertas — {tickerSelecionado}</h3>
-            <p>Ações disponíveis para venda: {state.available_positions[tickerSelecionado]}</p>
-            {[['Compras', book.buy_orders], ['Vendas', book.sell_orders]].map(([label, levels]) => (
-              <div key={label}>
-                <h4>{label}</h4>
-                {levels.length ? (
-                  <ul>
-                    {levels.map(level => <li key={level.price}>{level.quantity} × R$ {Number(level.price).toFixed(2)}</li>)}
-                  </ul>
-                ) : <p>Sem ofertas.</p>}
-              </div>
-            ))}
-          </section>
-        )}
-
-        {/* Tabela de Ordens (Parte Inferior) */}
-        <div style={{ backgroundColor: '#ffffff', padding: '25px', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', marginTop: '20px', overflowX: 'auto' }}>
-          <h3 style={{ margin: '0 0 20px 0', color: '#0f172a' }}>Histórico de Ordens</h3>
-          {ordens.length === 0 ? (
-            <p style={{ color: '#94a3b8', textAlign: 'center', padding: '20px' }}>Nenhuma ordem enviada até o momento.</p>
-          ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid #f1f5f9', color: '#64748b', fontSize: '14px', textAlign: 'left' }}>
-                  <th style={{ padding: '12px 8px' }}>ID</th>
-                  <th style={{ padding: '12px 8px' }}>Data/Hora</th>
-                  <th style={{ padding: '12px 8px' }}>Ativo</th>
-                  <th style={{ padding: '12px 8px' }}>Operação</th>
-                  <th style={{ padding: '12px 8px' }}>Solicitada</th>
-                  <th style={{ padding: '12px 8px' }}>Executada</th>
-                  <th style={{ padding: '12px 8px' }}>Restante</th>
-                  <th style={{ padding: '12px 8px' }}>Preço</th>
-                  <th style={{ padding: '12px 8px' }}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ordens.map(o => (
-                  <tr key={o.order_id} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                    <td style={{ padding: '16px 8px', color: '#64748b' }}>#{o.order_id.slice(0, 8)}</td>
-                    <td style={{ padding: '16px 8px', color: '#64748b' }}>{new Date(o.created_at).toLocaleString('pt-BR')}</td>
-                    <td style={{ padding: '16px 8px', fontWeight: 'bold' }}>{o.ticker}</td>
-                    <td style={{ padding: '16px 8px' }}>
-                      <span style={{ padding: '4px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 'bold', backgroundColor: o.side === 'BUY' ? '#dcfce7' : '#fee2e2', color: o.side === 'BUY' ? '#166534' : '#991b1b' }}>
-                        {o.side === 'BUY' ? 'COMPRA' : 'VENDA'}
-                      </span>
-                    </td>
-                    <td style={{ padding: '16px 8px' }}>{o.quantity}</td>
-                    <td style={{ padding: '16px 8px' }}>{o.quantity - (o.remaining_quantity ?? 0) - (o.cancelled_quantity ?? 0)}</td>
-                    <td style={{ padding: '16px 8px' }}>{o.remaining_quantity ?? 0}</td>
-                    <td style={{ padding: '16px 8px', fontWeight: 'bold' }}>R$ {Number(o.price).toFixed(2)}</td>
-                    <td style={{ padding: '16px 8px' }}>
-                      <span style={{ fontWeight: 'bold', fontSize: '13px' }}>{orderStatuses[o.status] ?? o.status}</span>
-                      {o.remaining_quantity > 0 && (
-                        <div>
-                          <button type="button" disabled={busy} onClick={() => cancelOrder(o.order_id)}>Cancelar</button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
-        </div>
+        </section>
 
-        {state.trades && (
-          <section>
-            <h3>Minhas negociações</h3>
-            {state.trades.length ? (
-              <ul>
-                {state.trades.map(trade => (
-                  <li key={trade.trade_id}>
-                    {new Date(trade.created_at).toLocaleString('pt-BR')} · {trade.ticker} · {trade.quantity} × R$ {Number(trade.price).toFixed(2)}
-                  </li>
-                ))}
-              </ul>
-            ) : <p>Nenhuma negociação realizada.</p>}
+        {negociacoes && (
+          <section className="hb-card">
+            <div className="hb-card-head"><h3>Minhas negociações</h3></div>
+            {negociacoes.length === 0 ? (
+              <p className="hb-empty">Nenhuma negociação realizada.</p>
+            ) : (
+              <div className="hb-scroll">
+                <table className="hb-table">
+                  <thead>
+                    <tr>
+                      <th>Data/hora</th>
+                      <th>Ativo</th>
+                      <th>Lado</th>
+                      <th className="num">Qtd.</th>
+                      <th className="num">Preço</th>
+                      <th className="num">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...negociacoes].reverse().map(trade => {
+                      const side = ladoDaOrdem[trade.incoming_order_id] ?? ladoDaOrdem[trade.resting_order_id];
+                      return (
+                        <tr key={trade.trade_id}>
+                          <td className="hb-muted">{new Date(trade.created_at).toLocaleString('pt-BR')}</td>
+                          <td><strong>{trade.ticker}</strong></td>
+                          <td>{side && <span className={`hb-tag ${side === 'BUY' ? 'buy' : 'sell'}`}>{side === 'BUY' ? 'Compra' : 'Venda'}</span>}</td>
+                          <td className="num">{trade.quantity}</td>
+                          <td className="num">{money.format(trade.price)}</td>
+                          <td className="num">{money.format(Number(trade.price) * trade.quantity)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         )}
-      </div>
+      </main>
     </div>
   );
 }
 
-export default App;
+export default App;
