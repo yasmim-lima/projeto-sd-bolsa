@@ -2,6 +2,7 @@ services:
   backend:
     environment:
       BOLSA_MARKET_DB: /var/lib/bolsa/market-demo.db
+      BOLSA_USERS_DB: /var/lib/bolsa/users.db
     volumes:
       - market_data:/var/lib/bolsa
 
