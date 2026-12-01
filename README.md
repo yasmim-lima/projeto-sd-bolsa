@@ -62,18 +62,19 @@ flowchart LR
     subgraph Compose["Docker Compose"]
         NG["Nginx<br/>serve o Home Broker<br/>e encaminha /api"]
         subgraph BE["Backend (FastAPI + Uvicorn, processo único)"]
-            REST["API REST<br/>/demo/sessions, /orders,<br/>/state, /presence, /metrics"]
+            REST["API REST<br/>/orders, /state,<br/>/presence, /metrics"]
             WS["WebSocket /ws<br/>eventos, heartbeat, presença"]
             ME["Motor de ordens<br/>livro, matching, reservas<br/>(trava única)"]
-            AUTH["/auth (JWT)"]
+            AUTH["/auth/register, /auth/login<br/>(JWT, senha com bcrypt)"]
         end
         DB[("SQLite<br/>estado do mercado<br/>(BOLSA_MARKET_DB)")]
         UDB[("SQLite<br/>usuários (sql_app.db)")]
     end
     HB1 & HB2 -->|"HTTP + WebSocket"| NG
     NG -->|"REST"| REST
+    NG -->|"cadastro e login"| AUTH
     NG -->|"WebSocket"| WS
-    NPC -->|"REST (mesma API dos investidores)"| REST
+    NPC -->|"REST (/demo/sessions + mesma API)"| REST
     REST --> ME
     ME -->|"transação atômica por alteração"| DB
     AUTH --> UDB
@@ -157,6 +158,10 @@ npm run dev
 O `npm ci` é para não alterar o `package-lock.json`.
 
 💻 Acesse o Home Broker: http://localhost:5173
+
+Na primeira vez, clique em **Criar conta** e escolha usuário e senha; nas
+próximas, use **Entrar**. Para testar o multiplayer, crie uma segunda conta em
+uma janela anônima.
 
 O frontend repassa as chamadas para `http://127.0.0.1:8000`. Se o backend estiver em outra máquina, informe o endereço:
 
@@ -269,9 +274,14 @@ estado em memória (reiniciar apaga os dados). Com `BOLSA_MATCHING=1` (padrão
 no Docker Compose), roda o mercado da Parte 2, com livro de ofertas e
 matching. Somando `BOLSA_MARKET_DB` (ou `compose.persist.yaml`), o estado
 do mercado, as sessões e as chaves de reenvio ficam em SQLite e são recuperados
-após um reinício. Em todos os modos, use um único processo do servidor. As
-contas de demonstração são identificadas por nome; as rotas `/auth` (JWT)
-existem, mas ainda não estão ligadas ao Home Broker.
+após um reinício. Em todos os modos, use um único processo do servidor.
+
+**Autenticação.** O Home Broker usa cadastro e login com senha
+(`/auth/register` e `/auth/login`). A senha é guardada com hash bcrypt em
+`backend/sql_app.db`, e o login devolve um JWT válido por 60 minutos, aceito no
+REST e no WebSocket. No primeiro uso do token, o backend vincula o usuário a
+uma carteira no mercado. O NPC e os scripts de teste usam `/demo/sessions`, que
+cria uma sessão apenas pelo nome, para gerar muitos investidores sem cadastro.
 
 ---
 

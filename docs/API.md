@@ -4,9 +4,16 @@
 
 **Rota direta:** `ws://localhost:8000/ws?token=<access_token>`
 
-Use o `access_token` retornado por POST `/demo/sessions`. O token atual é
-de uma sessão de demonstração em memória, não um JWT. Pelo proxy do Vite,
-o frontend conecta em `/api/ws` no mesmo host da página.
+Use o `access_token` retornado por POST `/auth/login` (JWT, usado pelo Home
+Broker) ou por POST `/demo/sessions` (sessão só por nome, usada pelo NPC e
+pelos testes). O mesmo token vale para o REST (`Authorization: Bearer`) e para
+o WebSocket. Pelo proxy do Vite, o frontend conecta em `/api/ws` no mesmo host
+da página.
+
+`POST /auth/register` recebe JSON `{"username", "password"}`. `POST /auth/login`
+recebe formulário (`application/x-www-form-urlencoded`) com `username` e
+`password` e devolve `{"access_token", "token_type": "bearer"}`. O JWT expira em
+60 minutos.
 
 Todos os eventos seguem o formato:
 
@@ -81,8 +88,8 @@ Detalhes e testes em [TOLERANCIA_FALHAS.md](TOLERANCIA_FALHAS.md).
 - **Reconexão:** espera exponencial com jitter (1 s, 2 s, 4 s... até 30 s, sorteando entre 50% e 100% do valor). A contagem volta a zero após uma conexão bem-sucedida.
 - Ao conectar ou reconectar, o cliente busca o estado atual via GET `/state` (saldo, carteira, ordens e cotações), pois eventos enviados durante a queda não são reenviados.
 - Ao receber eventos de ordens, o cliente também consulta `/state`; eventos de preço atualizam diretamente as cotações na tela.
-- Sessão inválida fecha o WebSocket com código `1008`. O cliente retorna ao login sem continuar tentando reconectar com esse token.
-- Sem `BOLSA_MARKET_DB`, reiniciar o backend apaga as sessões e os dados em memória e é necessário entrar novamente. Com ele, o usuário é reconhecido com o mesmo token após o reinício.
+- Token inválido ou expirado fecha o WebSocket com código `1008`. O cliente retorna ao login sem continuar tentando reconectar com esse token.
+- O JWT continua válido após um reinício do backend, então o usuário é reconhecido sem novo login. Sem `BOLSA_MARKET_DB`, porém, o mercado volta ao estado inicial (carteira nova); com ele, saldo, carteira e ordens são recuperados.
 - O servidor é a fonte da verdade; a tela do cliente tem consistência eventual e se corrige ao reconectar.
 
 As ordens são enviadas por POST `/orders`, não pelo WebSocket.
